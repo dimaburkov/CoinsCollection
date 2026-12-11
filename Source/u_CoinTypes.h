@@ -5,6 +5,7 @@
 #define u_CoinTypesH
 //---------------------------------------------------------------------------
 #include <System.hpp>
+#include <System.SysUtils.hpp>
 #include <vector>
 //---------------------------------------------------------------------------
 
@@ -165,6 +166,9 @@ struct TNumistaTypeInfo
 	String PictureLicenseUrl[2];
 	bool   PicturesKnown;       // ссылки прочитаны из getType (false — тип загружен до v8)
 	bool   CreditsKnown;        // сайт и лицензия прочитаны из getType (false — тип сохранён до v15)
+	// Надписи сторон (задача 60, схема v17): 0 — аверс, 1 — реверс, 2 — гурт; как в Numista (с переводами строк).
+	String Lettering[3];
+	bool   LetteringKnown;      // надписи прочитаны из getType (false — тип сохранён до v17)
 	// Для импорта из Numista (задача 20); в БД не хранятся
 	String IssuerCode;
 	String IssuerName;
@@ -173,7 +177,17 @@ struct TNumistaTypeInfo
 	String Reference;           // первая ссылка каталога: "RIC# III 123"
 	std::vector<String> References;	// все ссылки: "KM# 18", "Schön# 18" — сопоставление с монетами программы
 	TNumistaTypeInfo() : Id(0), MinYear(0), MaxYear(0), Weight(0.0), Size(0.0), Size2(0.0), Thickness(0.0),
-		Demonetized(-1), PicturesKnown(false), CreditsKnown(false) {}
+		Demonetized(-1), PicturesKnown(false), CreditsKnown(false), LetteringKnown(false) {}
+	// Все надписи одной строкой для поиска (переводы строк — пробелы).
+	String LetteringText() const
+	{
+		String result;
+		for (int i = 0; i < 3; ++i)
+			if (!Lettering[i].Trim().IsEmpty())
+				result += (result.IsEmpty() ? L"" : L" ") + Lettering[i];
+		return StringReplace(StringReplace(result, L"\r", L" ", TReplaceFlags() << rfReplaceAll), L"\n", L" ",
+			TReplaceFlags() << rfReplaceAll);
+	}
 };
 
 //---------------------------------------------------------------------------

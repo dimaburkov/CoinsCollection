@@ -11,7 +11,7 @@ class TDatabase
 {
 public:
 	// Актуальная версия схемы (PRAGMA user_version).
-	static const int CurrentSchemaVersion = 16;
+	static const int CurrentSchemaVersion = 17;
 
 	explicit TDatabase(TFDConnection *AConnection);	// не владеет соединением
 	~TDatabase();
@@ -53,6 +53,7 @@ private:
 	void MigrateTo14();
 	void MigrateTo15();
 	void MigrateTo16();
+	void MigrateTo17();
 	void SeedReferenceData();
 	void BackupBeforeMigration(int AVersion);
 };

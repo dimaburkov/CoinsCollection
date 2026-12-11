@@ -269,10 +269,10 @@ private:	// User declarations
 	};
 	// Две колонки: drPeriod … drIssueComment — всегда («—», если пусто); со drComposition — металл и тираж
 	// (задача 57) и характеристики типа Numista (задача 13d), пустые не показываются.
-	// drPrices — цены Numista (задача 34), только если цены включены.
+	// drPrices — цены Numista (задача 34), только если цены включены. Надписи сторон — задача 60.
 	enum TDetailRowIndex { drPeriod, drCurrency, drRuler, drSubject, drNumber, drNumista, drNumistaItem, drSwap, drOwned,
 		drIssueComment,
-		drPrices, drComposition, drMintage, drWeight, drSize, drShape, drTechnique, drSeries, drCommemorated, drTypeYears, drMints, drCategory,
+		drPrices, drComposition, drMintage, drObverseLettering, drReverseLettering, drEdgeLettering, drWeight, drSize, drShape, drTechnique, drSeries, drCommemorated, drTypeYears, drMints, drCategory,
 		drDemonetized, drCount };
 
 	// Узел дерева навигации: что он отбирает.
@@ -348,7 +348,9 @@ private:	// User declarations
 	TLabel                          *FDetailCredit[2];
 	// Каталог Numista (задача 56).
 	// Category — object_type Numista (задача 58), Thumb — ссылки на мини-фото сторон.
-	struct TCatType { int Id; String Title; int MinYear, MaxYear; int Category; String CategoryName; String Thumb[2]; };
+	// Details — характеристики загружены (numista_types), Lettering — надписи в верхнем регистре (задача 60).
+	struct TCatType { int Id; String Title; int MinYear, MaxYear; int Category; String CategoryName; String Thumb[2];
+		bool Details; String Lettering; };
 	struct TCatRow  { int Type; int Status; int Century; };	// Type — индекс в FCatTypes, -1 — заголовок века
 	std::vector<String>              FCatCodes;        // коды эмитентов узлов nkCatIssuer
 	std::map<String, int>            FCatCodeIndex;
@@ -359,6 +361,7 @@ private:	// User declarations
 	TPanel                          *FCatPanel;
 	TLabel                          *FCatInfo;
 	TButton                         *FCatLoad;
+	TButton                         *FCatDetails;      // характеристики для всех типов узла (задача 60)
 	TCheckBox                       *FCatMissing;
 	TCheckBox                       *FCatCentury;
 	TDrawGrid                       *FCatGrid;
@@ -373,6 +376,10 @@ private:	// User declarations
 	std::vector<TCatType>            FCatTypes;        // загруженные типы узла
 	std::vector<TCatRow>             FCatRows;         // показанные строки
 	std::map<int, int>               FCatStatus;       // N# -> 1 коллекция | 2 обмен | 4 желаемое
+	std::set<int>                    FCatChecked;      // отмеченные типы узла (N#) — «Характеристики...» (задача 60)
+	bool                             FCatOnlyChecked;  // показать только отмеченные
+	// Пункты меню каталога: отметки (как у коллекции) и характеристики отмеченных.
+	TMenuItem                       *FCatMiCheckAll, *FCatMiUncheckList, *FCatMiUncheckAll, *FCatMiShowChecked, *FCatMiLoadAll;
 	String                           FCatIssuer;       // эмитент узла ("" — узел без типов)
 	int                              FCatRuler;
 	int                              FCatTotal;        // типов у Numista; -1 — не загружено
@@ -424,6 +431,10 @@ private:	// User declarations
 	void UpdateCatalogTop();
 	void UpdateCatalogStatus();
 	void ShowCatalogDetails(int AIndex);
+	// Отметки типов каталога (задача 60): строка списка (индекс в FCatRows), все показанные; состояние заголовка.
+	void ToggleCatalogChecked(int AIndex);
+	void SetAllCatalogChecked(bool AChecked);
+	int  CatalogCheckedState() const;
 	void LayoutCatalogGrid();
 	static String CenturyText(int ACentury);
 	void CreateCatalogView();
@@ -492,7 +503,7 @@ private:
 	int  CheckedOutside() const;		// отмеченные вне текущего списка
 	void UpdateCheckedNode();			// счётчик узла «Отмеченные»
 	int  CheckedState() const;	// строки текущего списка: 0 — ни одной, 1 — часть, 2 — все
-	void DrawCheckBox(const TRect &ARect, int AState);
+	void DrawCheckBox(const TRect &ARect, int AState, TCanvas *ACanvas = nullptr);	// ACanvas: nullptr — dgItems
 
 	void CreateDetailRows();
 	void ShowDetails(int AIndex);	// AIndex в FItems, -1 — пусто
@@ -523,7 +534,7 @@ private:
 		const TPhotoCredit *ATypeCredits = nullptr);
 	int  DownloadTypePhotos(TNumistaClient &AClient, const TNumistaTypeInfo &AType, int ACoinId,
 		bool AReplaceNumista, int &AFailed);
-	void BackfillPhotoCredits();
+	void BackfillFromTypeCache();
 	// Цены Numista (задача 34): оценка для состояния монеты (0 — нет), строка всех состояний.
 	double NumistaPrice(const TCoinRecord &ARecord) const;
 	String NumistaPricesText(const TCoinRecord &ARecord) const;
@@ -551,6 +562,7 @@ private:
 	void __fastcall dgItemsMouseMove(TObject *Sender, TShiftState Shift, int X, int Y);
 	void __fastcall tvNavExpanding(TObject *Sender, TTreeNode *Node, bool &AllowExpansion);
 	void __fastcall CatLoadClick(TObject *Sender);
+	void __fastcall CatLoadDetailsClick(TObject *Sender);
 	void __fastcall CatFilterClick(TObject *Sender);
 	void __fastcall CatPanelResize(TObject *Sender);
 	void __fastcall CatGridDrawCell(TObject *Sender, int ACol, int ARow, const TRect &Rect, TGridDrawState State);
@@ -558,6 +570,8 @@ private:
 	void __fastcall CatGridDblClick(TObject *Sender);
 	void __fastcall CatGridFixedCellClick(TObject *Sender, int ACol, int ARow);
 	void __fastcall CatGridMouseDown(TObject *Sender, TMouseButton Button, TShiftState Shift, int X, int Y);
+	void __fastcall CatGridKeyDown(TObject *Sender, WORD &Key, TShiftState Shift);
+	void __fastcall CatMenuCheckClick(TObject *Sender);
 	void __fastcall CatMenuPopup(TObject *Sender);
 	void __fastcall CatMenuLoadTypeClick(TObject *Sender);
 	void __fastcall CatMenuOpenClick(TObject *Sender);

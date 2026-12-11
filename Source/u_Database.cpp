@@ -78,7 +78,8 @@ void TDatabase::EnsureSchema()
 		if (version < 14) { MigrateTo14(); version = 14; }
 		if (version < 15) { MigrateTo15(); version = 15; }
 		if (version < 16) { MigrateTo16(); version = 16; }
-		// if (version < 17) { MigrateTo17(); version = 17; }
+		if (version < 17) { MigrateTo17(); version = 17; }
+		// if (version < 18) { MigrateTo18(); version = 18; }
 
 		// PRAGMA не принимает параметры; version — целое из кода.
 		FConnection->ExecSQL(L"PRAGMA user_version = " + IntToStr(version));
@@ -382,6 +383,16 @@ void TDatabase::MigrateTo16()
 	FConnection->ExecSQL(L"ALTER TABLE coins ADD COLUMN mintage_manual INTEGER");
 	FConnection->ExecSQL(L"ALTER TABLE coins ADD COLUMN composition_manual TEXT");
 	FConnection->ExecSQL(L"ALTER TABLE coin_items ADD COLUMN purchase_currency TEXT");
+}
+//---------------------------------------------------------------------------
+// v17 (задача 60): надписи аверса, реверса и гурта типа Numista (getType: *.lettering).
+// lettering_known = 0 — тип сохранён раньше; заполняется из кэша getType при запуске.
+void TDatabase::MigrateTo17()
+{
+	const wchar_t *const columns[] = { L"obverse_lettering", L"reverse_lettering", L"edge_lettering" };
+	for (const wchar_t *column : columns)
+		FConnection->ExecSQL(L"ALTER TABLE numista_types ADD COLUMN " + String(column) + L" TEXT");
+	FConnection->ExecSQL(L"ALTER TABLE numista_types ADD COLUMN lettering_known INTEGER NOT NULL DEFAULT 0");
 }
 //---------------------------------------------------------------------------
 // Справочники с начальным составом (u_SeedData). «Extinct states» — не континент:
