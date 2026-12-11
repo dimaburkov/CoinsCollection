@@ -7,6 +7,7 @@
 //---------------------------------------------------------------------------
 #include <vector>
 #include <map>
+#include <set>
 #include "u_CoinTypes.h"
 #include "u_LookupRepository.h"
 //---------------------------------------------------------------------------
@@ -115,6 +116,14 @@ public:
 	// этих полей (автор, сайт, лицензия, credits_known = 1) — без изменения характеристик.
 	std::vector<int> NumistaTypesWithoutCredits();
 	void SaveNumistaTypeCredits(const TNumistaTypeInfo &AType);
+	// Надписи типов (задача 60): типы без надписей (сохранены до v17) и запись только надписей
+	// (lettering_known) — без изменения характеристик.
+	std::vector<int> NumistaTypesWithoutLettering();
+	void SaveNumistaTypeLettering(const TNumistaTypeInfo &AType);
+	// Надписи типов одной строкой (для поиска): id -> текст; типы без надписей не входят.
+	std::map<int, String> NumistaLetterings();
+	// id типов, характеристики которых загружены (есть в numista_types).
+	std::set<int> NumistaTypeIds();
 	// Оценки цен выпуска (getPrices) в numista_prices — вставка или замена по (выпуск, валюта); задача 34.
 	void SaveNumistaPrices(const TNumistaPrices &APrices);
 	// Все оценки в валюте ACurrency: выпуск -> цены.

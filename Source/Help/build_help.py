@@ -317,7 +317,8 @@ The country node then shows its own coins and the coins of the countries inside;
 The country stays a country with its periods, Numista issuer and coins, so a repeated import from uCoin or Numista keeps everything in place.
 The same settings are in [[page:references|Reference → Countries]] ([[ui:Continent|Континент]], [[ui:Part of|Входить у]]).</p>
 <h2>Search</h2>
-<p>The search field on the toolbar filters the list by country, period, currency, denomination, year, subject, variety, catalogue number, comment and the Numista title (for example <i>Crispina</i>). Several parts joined with <b>+</b> must all be found, in any order:
+<p>The search field on the toolbar filters the list by country, period, currency, denomination, year, subject, variety, catalogue number, comment, the Numista title (for example <i>Crispina</i>) and the lettering of the linked Numista type, if its details are loaded
+(for example <i>PIVS</i>). Several parts joined with <b>+</b> must all be found, in any order:
 <i>Denarius + COS IIII</i>.</p>
 <h2>Coin list</h2>
 <table>
@@ -388,7 +389,8 @@ T['main-window', 'uk'] = u"""
 Країна залишається країною зі своїми періодами, емітентом Numista й монетами, тож повторний імпорт з uCoin чи Numista нічого не зсуває.
 Те саме налаштовується в [[page:references|Довідники → Країни]] ([[ui:Continent|Континент]], [[ui:Part of|Входить у]]).</p>
 <h2>Пошук</h2>
-<p>Поле пошуку на панелі інструментів фільтрує список за країною, періодом, валютою, номіналом, роком, сюжетом, різновидом, номером у каталозі, коментарем і назвою Numista (наприклад <i>Crispina</i>). Кілька частин через <b>+</b> мають знайтися всі, у будь-якому порядку:
+<p>Поле пошуку на панелі інструментів фільтрує список за країною, періодом, валютою, номіналом, роком, сюжетом, різновидом, номером у каталозі, коментарем, назвою Numista (наприклад <i>Crispina</i>) і надписами пов'язаного типу Numista, якщо його характеристики завантажені
+(наприклад <i>PIVS</i>). Кілька частин через <b>+</b> мають знайтися всі, у будь-якому порядку:
 <i>Denarius + COS IIII</i>.</p>
 <h2>Список монет</h2>
 <table>
@@ -643,9 +645,20 @@ Only coins linked with Numista are recognized — link your coins first ([[page:
 for each, the totals below count only the chosen category. For example, Ukraine: 22 circulation coins of 1123 types.</li>
 <li>[[ui:Thumbnails|Мініатюри]] — small obverse and reverse pictures in the list. They are downloaded in the background only for the rows
 you see and kept on your computer; pictures do not use Numista requests. Double-click a picture — the photo viewer.</li>
-<li>Click a column header to sort; the search field above the list searches the titles of the loaded types or the N#; parts joined with <b>+</b> must all be in the title
-(<i>Denarius + COS IIII</i>). Legends that are not in the title are not found.</li>
-<li>Right-click a type: [[ui:Load type details from Numista|Завантажити характеристики з Numista]] (1 request by the N#, no search) — composition, weight, size, ruler and other details appear below; [[ui:Open on Numista|Відкрити на Numista]].</li>
+<li>Click a column header to sort; the search field above the list searches the titles of the loaded types, their lettering
+(legends of the obverse, reverse and edge — for types with loaded details) or the N#; parts joined with <b>+</b> must all be found
+(<i>COS III + CONCORDIA</i> finds a denarius with COS III only in the legend).</li>
+<li>Right-click a type: [[ui:Load type details from Numista|Завантажити характеристики з Numista]] (1 request by the N#, no search) — lettering, composition, weight, size, ruler and other details appear below; [[ui:Open on Numista|Відкрити на Numista]].</li>
+<li>Check boxes at the start of the rows mark types (also the Space key); the box in the header checks or clears all shown types
+(after the search, category and [[ui:Only missing|Лише відсутні]]); the right-click menu has the same commands as the collection:
+[[ui:Check all in the list|Позначити всі у списку]], [[ui:Uncheck all in the list|Зняти позначки у списку]],
+[[ui:Uncheck everywhere|Зняти всі позначки]], [[ui:Show checked|Показати позначені]] (only the checked rows; once more — all).
+[[ui:Type details...|Характеристики...]] (next to the load button,
+also in the right-click menu) loads the details of the <b>checked</b> types that do not have them yet: 1 request per type, the program
+asks first and shows how many requests it takes. Only the checked types — so one click does not use the quota for a whole country:
+Ukraine has more than 1000 types, more than half of the monthly quota (2000). The details are kept. If the quota is not enough,
+the program offers to load as many as it allows; the rest — next month. [[ui:Stop|Зупинити]] interrupts the loading, the next click continues
+with the rest. Above the list: <i>Details: 380 of 412</i> while not all are loaded.</li>
 <li>Double-click — the type page on Numista. The details below show the type and its pictures (© Numista; with the author's name
 after the type details are loaded); if the type is linked with one of your coins — its characteristics and full catalogue photos.</li>
 </ul>
@@ -678,9 +691,20 @@ T['catalog', 'uk'] = u"""
 підсумки внизу — лише за вибраною категорією. Наприклад, Україна: 22 обігові монети з 1123 типів.</li>
 <li>[[ui:Thumbnails|Мініатюри]] — маленькі фото аверсу й реверсу у списку. Завантажуються у фоні лише для рядків, які ви бачите,
 і зберігаються на комп'ютері; фото не витрачають запитів Numista. Подвійне клацання по фото — перегляд.</li>
-<li>Клацання по заголовку колонки — сортування; поле пошуку над списком шукає в назвах завантажених типів або за N#; частини через <b>+</b> мають усі бути в назві
-(<i>Denarius + COS IIII</i>). Легенди, яких немає в назві, не знаходяться.</li>
-<li>Праве клацання по типу: [[ui:Load type details from Numista|Завантажити характеристики з Numista]] (1 запит за N#, без пошуку) — сплав, вага, розмір, правитель та інші характеристики зявляться унизу; [[ui:Open on Numista|Відкрити на Numista]].</li>
+<li>Клацання по заголовку колонки — сортування; поле пошуку над списком шукає в назвах завантажених типів, їхніх надписах
+(легенди аверсу, реверсу й гурту — у типів із завантаженими характеристиками) або за N#; частини через <b>+</b> мають знайтися всі
+(<i>COS III + CONCORDIA</i> знаходить денарій, у якого COS III лише в легенді).</li>
+<li>Праве клацання по типу: [[ui:Load type details from Numista|Завантажити характеристики з Numista]] (1 запит за N#, без пошуку) — надписи, сплав, вага, розмір, правитель та інші характеристики зявляться унизу; [[ui:Open on Numista|Відкрити на Numista]].</li>
+<li>Прапорці на початку рядків позначають типи (також клавіша «Пробіл»); прапорець у заголовку позначає або знімає всі показані типи
+(після пошуку, категорії та [[ui:Only missing|Лише відсутні]]); у меню правого клацання — ті самі команди, що в колекції:
+[[ui:Check all in the list|Позначити всі у списку]], [[ui:Uncheck all in the list|Зняти позначки у списку]],
+[[ui:Uncheck everywhere|Зняти всі позначки]], [[ui:Show checked|Показати позначені]] (лише позначені рядки; повторно — усі).
+[[ui:Type details...|Характеристики...]] (поруч із кнопкою завантаження,
+а також у меню правого клацання) завантажує характеристики <b>позначених</b> типів, у яких їх ще немає: 1 запит на тип, програма
+спершу питає й показує, скільки це запитів. Лише позначені — щоб одним натисканням не витратити квоту на цілу країну: в Україні
+понад 1000 типів, це більше половини місячної квоти (2000). Характеристики зберігаються. Якщо квоти не вистачає, програма
+пропонує завантажити, скільки дозволяє квота, решту — наступного місяця. [[ui:Stop|Зупинити]] перериває завантаження, наступне натискання
+продовжує з решти. Над списком — <i>Характеристики: 380 з 412</i>, поки завантажені не всі.</li>
 <li>Подвійне клацання — сторінка типу на Numista. Унизу — подробиці типу та його фото (© Numista; з іменем автора — після
 завантаження характеристик); якщо тип пов'язаний з вашою монетою, — його характеристики й повні фото каталогу.</li>
 </ul>

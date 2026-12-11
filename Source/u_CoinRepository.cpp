@@ -102,6 +102,15 @@ namespace
 			AParam->AsFloat = AValue;
 	}
 	//-----------------------------------------------------------------------
+	// Надписи типа (задача 60): параметры obverse_lettering, reverse_lettering, edge_lettering, lettering_known.
+	void SetLettering(TFDQuery *Q, const TNumistaTypeInfo &AType)
+	{
+		SetText(Q->ParamByName(L"obverse_lettering"), AType.Lettering[0]);
+		SetText(Q->ParamByName(L"reverse_lettering"), AType.Lettering[1]);
+		SetText(Q->ParamByName(L"edge_lettering"),    AType.Lettering[2]);
+		Q->ParamByName(L"lettering_known")->AsInteger = AType.LetteringKnown ? 1 : 0;
+	}
+	//-----------------------------------------------------------------------
 	String FieldText(TDataSet *D, const String &AName)
 	{
 		TField *f = D->FieldByName(AName);
@@ -1087,13 +1096,15 @@ void TCoinRepository::SaveNumistaType(const TNumistaTypeInfo &AType)
 		L"       rulers, series, commemorated_topic, mints, updated_at,"
 		L"       obverse_picture, reverse_picture, obverse_copyright, reverse_copyright, pictures_known,"
 		L"       obverse_copyright_url, reverse_copyright_url, obverse_license, reverse_license,"
-		L"       obverse_license_url, reverse_license_url, credits_known)"
+		L"       obverse_license_url, reverse_license_url, credits_known,"
+		L"       obverse_lettering, reverse_lettering, edge_lettering, lettering_known)"
 		L" VALUES (:id, :title, :object_type, :min_year, :max_year, :composition,"
 		L"       :technique, :weight, :size, :size2, :thickness, :shape, :is_demonetized, :demonetization_date,"
 		L"       :rulers, :series, :commemorated_topic, :mints, :updated_at,"
 		L"       :obverse_picture, :reverse_picture, :obverse_copyright, :reverse_copyright, :pictures_known,"
 		L"       :obverse_copyright_url, :reverse_copyright_url, :obverse_license, :reverse_license,"
-		L"       :obverse_license_url, :reverse_license_url, :credits_known)");
+		L"       :obverse_license_url, :reverse_license_url, :credits_known,"
+		L"       :obverse_lettering, :reverse_lettering, :edge_lettering, :lettering_known)");
 	q->ParamByName(L"id")->AsInteger = AType.Id;
 	SetText       (q->ParamByName(L"title"),               AType.Title);
 	SetText       (q->ParamByName(L"object_type"),         AType.ObjectType);
@@ -1131,6 +1142,7 @@ void TCoinRepository::SaveNumistaType(const TNumistaTypeInfo &AType)
 		SetText(q->ParamByName(side + L"license_url"),   AType.PictureLicenseUrl[s]);
 	}
 	q->ParamByName(L"credits_known")->AsInteger = AType.CreditsKnown ? 1 : 0;
+	SetLettering(q.get(), AType);
 	q->ExecSQL();
 }
 //---------------------------------------------------------------------------
@@ -1206,6 +1218,10 @@ bool TCoinRepository::LoadNumistaType(int ATypeId, TNumistaTypeInfo &AType)
 		AType.PictureLicenseUrl[s]   = FieldText(D, side + L"license_url");
 	}
 	AType.CreditsKnown        = FieldInt (D, L"credits_known") != 0;
+	AType.Lettering[0]        = FieldText(D, L"obverse_lettering");
+	AType.Lettering[1]        = FieldText(D, L"reverse_lettering");
+	AType.Lettering[2]        = FieldText(D, L"edge_lettering");
+	AType.LetteringKnown      = FieldInt (D, L"lettering_known") != 0;
 	return true;
 }
 //---------------------------------------------------------------------------
@@ -1237,6 +1253,51 @@ void TCoinRepository::SaveNumistaTypeCredits(const TNumistaTypeInfo &AType)
 		SetText(q->ParamByName(side + L"license_url"),   AType.PictureLicenseUrl[s]);
 	}
 	q->ExecSQL();
+}
+//---------------------------------------------------------------------------
+std::vector<int> TCoinRepository::NumistaTypesWithoutLettering()
+{
+	std::vector<int> result;
+	std::unique_ptr<TFDQuery> q = NewQuery(FDatabase, L"SELECT id FROM numista_types WHERE lettering_known = 0 ORDER BY id");
+	for (q->Open(); !q->Eof; q->Next())
+		result.push_back(q->Fields->Fields[0]->AsInteger);
+	return result;
+}
+//---------------------------------------------------------------------------
+void TCoinRepository::SaveNumistaTypeLettering(const TNumistaTypeInfo &AType)
+{
+	std::unique_ptr<TFDQuery> q = NewQuery(FDatabase,
+		L"UPDATE numista_types SET obverse_lettering = :obverse_lettering, reverse_lettering = :reverse_lettering,"
+		L"       edge_lettering = :edge_lettering, lettering_known = :lettering_known"
+		L" WHERE id = :id");
+	q->ParamByName(L"id")->AsInteger = AType.Id;
+	SetLettering(q.get(), AType);
+	q->ExecSQL();
+}
+//---------------------------------------------------------------------------
+std::map<int, String> TCoinRepository::NumistaLetterings()
+{
+	std::map<int, String> result;
+	std::unique_ptr<TFDQuery> q = NewQuery(FDatabase,
+		L"SELECT id, obverse_lettering, reverse_lettering, edge_lettering FROM numista_types"
+		L" WHERE obverse_lettering IS NOT NULL OR reverse_lettering IS NOT NULL OR edge_lettering IS NOT NULL");
+	for (q->Open(); !q->Eof; q->Next())
+	{
+		TNumistaTypeInfo t;
+		for (int i = 0; i < 3; ++i)
+			t.Lettering[i] = q->Fields->Fields[i + 1]->AsWideString;
+		result[q->Fields->Fields[0]->AsInteger] = t.LetteringText();
+	}
+	return result;
+}
+//---------------------------------------------------------------------------
+std::set<int> TCoinRepository::NumistaTypeIds()
+{
+	std::set<int> result;
+	std::unique_ptr<TFDQuery> q = NewQuery(FDatabase, L"SELECT id FROM numista_types");
+	for (q->Open(); !q->Eof; q->Next())
+		result.insert(q->Fields->Fields[0]->AsInteger);
+	return result;
 }
 //---------------------------------------------------------------------------
 // Экземпляры, импортированные из своей коллекции Numista (задача 20).

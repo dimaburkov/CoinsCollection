@@ -145,7 +145,8 @@ namespace
 		L"Main.Details.Period", L"Main.Details.Currency", L"Main.Details.Ruler", L"Main.Details.Subject",
 		L"Main.Details.Number", L"Main.Details.Numista", L"Main.Details.NumistaItem", L"Main.Details.Swap",
 		L"Main.Details.Owned", L"Main.Details.IssueComment",
-		L"Main.Details.Prices", L"Main.Details.Composition", L"Main.Details.Mintage", L"Main.Details.Weight", L"Main.Details.Size", L"Main.Details.Shape", L"Main.Details.Technique",
+		L"Main.Details.Prices", L"Main.Details.Composition", L"Main.Details.Mintage",
+		L"Main.Details.ObverseLettering", L"Main.Details.ReverseLettering", L"Main.Details.EdgeLettering", L"Main.Details.Weight", L"Main.Details.Size", L"Main.Details.Shape", L"Main.Details.Technique",
 		L"Main.Details.Series", L"Main.Details.Commemorated", L"Main.Details.TypeYears", L"Main.Details.Mints",
 		L"Main.Details.Category", L"Main.Details.Demonetized"
 	};
@@ -263,7 +264,7 @@ void __fastcall TfmMain::FormCreate(TObject *Sender)
 
 	FRepository.reset(new TCoinRepository(FDatabase.get()));
 	FPhotos.reset(new TPhotoRepository(FDatabase.get()));
-	BackfillPhotoCredits();
+	BackfillFromTypeCache();
 	LoadItems();
 #ifdef _DEBUG
 	const String selfTest = TNumistaComment::SelfTest();
@@ -530,7 +531,7 @@ void __fastcall TfmMain::actRestoreExecute(TObject *Sender)
 	DeleteBackupFolder(temp);
 
 	FChecked.clear();
-	BackfillPhotoCredits();
+	BackfillFromTypeCache();
 	LoadItems();
 	Application->MessageBox(Format(Tr(L"Restore.Done"), ARRAYOFCONST(((int)FAll.size(), info.Photos))).c_str(),
 		caption.c_str(), MB_OK | MB_ICONINFORMATION);
@@ -3711,16 +3712,20 @@ void TfmMain::LoadItems()
 	for (std::set<int>::iterator it = FChecked.begin(); it != FChecked.end(); )
 		it = ids.count(*it) ? std::next(it) : FChecked.erase(it);
 
-	// Текст для поиска: поля через разделитель, в верхнем регистре.
+	// Текст для поиска: поля через разделитель, в верхнем регистре; надписи связанного типа — задача 60.
+	const std::map<int, String> letterings = FRepository->NumistaLetterings();
 	const String sep = String(L'\x1F');
 	FSearchTexts.clear();
 	FSearchTexts.reserve(FAll.size());
 	for (size_t i = 0; i < FAll.size(); ++i)
 	{
 		const TCoinRecord &r = FAll[i];
+		const std::map<int, String>::const_iterator letter = r.NumistaTypeId != 0 ? letterings.find(r.NumistaTypeId)
+			: letterings.end();
 		FSearchTexts.push_back(AnsiUpperCase(r.Country + sep + r.Period + sep + r.Currency + sep
 			+ r.Denomination + sep + YearText(r.Year, r.YearTo) + sep + r.Subject + sep
-			+ r.Variety + sep + r.CatalogNumber + sep + r.Comment + sep + r.NumistaTitle + sep + r.Composition()));
+			+ r.Variety + sep + r.CatalogNumber + sep + r.Comment + sep + r.NumistaTitle + sep + r.Composition()
+			+ sep + (letter != letterings.end() ? letter->second : String())));
 	}
 
 	LoadCountries();
@@ -5080,8 +5085,9 @@ int TfmMain::CheckedState() const
 }
 //---------------------------------------------------------------------------
 // Флажок по центру ячейки в стиле системы; AState: 0 — снят, 1 — частично, 2 — отмечен.
-void TfmMain::DrawCheckBox(const TRect &ARect, int AState)
+void TfmMain::DrawCheckBox(const TRect &ARect, int AState, TCanvas *ACanvas)
 {
+	TCanvas *canvas = ACanvas ? ACanvas : dgItems->Canvas;
 	const int size = ScaleValue(13);
 	TRect box(0, 0, size, size);
 	OffsetRect(&box, ARect.Left + (ARect.Width() - size) / 2, ARect.Top + (ARect.Height() - size) / 2);
@@ -5089,12 +5095,12 @@ void TfmMain::DrawCheckBox(const TRect &ARect, int AState)
 	{
 		const TThemedButton part = AState == 2 ? tbCheckBoxCheckedNormal
 			: (AState == 1 ? tbCheckBoxMixedNormal : tbCheckBoxUncheckedNormal);
-		StyleServices()->DrawElement(dgItems->Canvas->Handle, StyleServices()->GetElementDetails(part), box);
+		StyleServices()->DrawElement(canvas->Handle, StyleServices()->GetElementDetails(part), box);
 	}
 	else
 	{
 		RECT r = box;
-		DrawFrameControl(dgItems->Canvas->Handle, &r, DFC_BUTTON,
+		DrawFrameControl(canvas->Handle, &r, DFC_BUTTON,
 			DFCS_BUTTONCHECK | DFCS_FLAT | (AState == 2 ? DFCS_CHECKED : 0) | (AState == 1 ? DFCS_INACTIVE | DFCS_CHECKED : 0));
 	}
 }
@@ -5416,14 +5422,19 @@ int TfmMain::DownloadTypePhotos(TNumistaClient &AClient, const TNumistaTypeInfo 
 	return result;
 }
 //---------------------------------------------------------------------------
-// Сайт автора фото и лицензия у типов, сохранённых до v15 (задача 53): из кэша ответов getType,
-// без запросов к Numista; типа нет в кэше — останется до «Оновити дані каталогу». Заполненные
-// получают credits_known = 1 и больше не просматриваются.
-void TfmMain::BackfillPhotoCredits()
+// Сайт автора фото и лицензия у типов, сохранённых до v15 (задача 53), и надписи у типов, сохранённых
+// до v17 (задача 60): из кэша ответов getType, без запросов к Numista; типа нет в кэше — останется до
+// загрузки характеристик. Заполненные получают credits_known / lettering_known = 1 и больше не просматриваются.
+void TfmMain::BackfillFromTypeCache()
 {
-	const std::vector<int> types = FRepository->NumistaTypesWithoutCredits();
+	const std::vector<int> noCredits = FRepository->NumistaTypesWithoutCredits();
+	const std::vector<int> noLettering = FRepository->NumistaTypesWithoutLettering();
+	std::set<int> types(noCredits.begin(), noCredits.end());
+	types.insert(noLettering.begin(), noLettering.end());
 	if (types.empty())
 		return;
+	const std::set<int> credits(noCredits.begin(), noCredits.end());
+	const std::set<int> lettering(noLettering.begin(), noLettering.end());
 	const TCursor saved = Screen->Cursor;
 	Screen->Cursor = crHourGlass;
 	try
@@ -5431,13 +5442,17 @@ void TfmMain::BackfillPhotoCredits()
 		TNumistaClient client;
 		TNumistaMatcher matcher(client);
 		TDbTransaction tx(FDatabase->Connection());
-		for (size_t i = 0; i < types.size(); ++i)
+		for (std::set<int>::const_iterator id = types.begin(); id != types.end(); ++id)
 		{
-			if (!TNumistaClient::IsCached(TNumistaMatcher::TypePath(types[i])))
+			if (!TNumistaClient::IsCached(TNumistaMatcher::TypePath(*id)))
 				continue;
 			try
 			{
-				FRepository->SaveNumistaTypeCredits(matcher.LoadType(types[i]));
+				const TNumistaTypeInfo info = matcher.LoadType(*id);
+				if (credits.count(*id))
+					FRepository->SaveNumistaTypeCredits(info);
+				if (lettering.count(*id))
+					FRepository->SaveNumistaTypeLettering(info);
 			}
 			catch (Exception &)
 			{
@@ -5448,7 +5463,7 @@ void TfmMain::BackfillPhotoCredits()
 	}
 	catch (Exception &)
 	{
-		// подписи без сайта и лицензии — не повод мешать запуску
+		// подписи без сайта и лицензии, надписи — не повод мешать запуску
 	}
 	Screen->Cursor = saved;
 }
@@ -5638,6 +5653,12 @@ void TfmMain::CreateCatalogView()
 	FCatLoad->Parent  = top;
 	FCatLoad->SetBounds(ScaleValue(320), ScaleValue(5), ScaleValue(190), ScaleValue(25));
 	FCatLoad->OnClick = CatLoadClick;
+	// Характеристики (надписи, металл, вес) для всех типов узла (задача 60).
+	FCatDetails = new TButton(this);
+	FCatDetails->Parent   = top;
+	FCatDetails->SetBounds(ScaleValue(520), ScaleValue(5), ScaleValue(120), ScaleValue(25));
+	FCatDetails->ShowHint = true;
+	FCatDetails->OnClick  = CatLoadDetailsClick;
 
 	auto check = [this, top]() {
 		TCheckBox *box = new TCheckBox(this);
@@ -5695,6 +5716,7 @@ void TfmMain::CreateCatalogView()
 	FCatGrid->OnDblClick       = CatGridDblClick;
 	FCatGrid->OnFixedCellClick = CatGridFixedCellClick;
 	FCatGrid->OnMouseDown      = CatGridMouseDown;
+	FCatGrid->OnKeyDown        = CatGridKeyDown;
 
 	// Меню строки: характеристики типа по N# (getType, без поиска), страница на Numista.
 	FCatMenu = new TPopupMenu(this);
@@ -5705,6 +5727,25 @@ void TfmMain::CreateCatalogView()
 	TMenuItem *open = new TMenuItem(FCatMenu);
 	open->OnClick = CatMenuOpenClick;
 	FCatMenu->Items->Add(open);
+	// Отметки (задача 60) — как в коллекции; Tag: 1 — все в списке, 2 — снять в списке, 3 — снять все, 4 — только отмеченные.
+	auto item = [this](TNotifyEvent AClick, int ATag) {
+		TMenuItem *mi = new TMenuItem(FCatMenu);
+		if (AClick)
+			mi->OnClick = AClick;
+		else
+			mi->Caption = L"-";
+		mi->Tag = ATag;
+		FCatMenu->Items->Add(mi);
+		return mi;
+	};
+	item(nullptr, 0);
+	FCatMiCheckAll    = item(CatMenuCheckClick, 1);
+	FCatMiUncheckList = item(CatMenuCheckClick, 2);
+	FCatMiUncheckAll  = item(CatMenuCheckClick, 3);
+	FCatMiShowChecked = item(CatMenuCheckClick, 4);
+	item(nullptr, 0);
+	FCatMiLoadAll     = item(CatLoadDetailsClick, 0);
+	FCatOnlyChecked   = false;
 	FCatGrid->PopupMenu = FCatMenu;
 
 	FCatRefs  = false;
@@ -5903,6 +5944,11 @@ void TfmMain::ShowCatalog(bool AReload)
 			}
 	if (AReload || !FCatPanel->Visible || issuer != FCatIssuer || ruler != FCatRuler)
 	{
+		if (issuer != FCatIssuer || ruler != FCatRuler)
+		{
+			FCatChecked.clear();	// отметки — только в своём узле
+			FCatOnlyChecked = false;
+		}
 		FCatIssuer = issuer;
 		FCatRuler  = ruler;
 		ReadCatalogCache();
@@ -5959,6 +6005,7 @@ void TfmMain::ReadCatalogCache()
 				t.CategoryName = types[i].ObjectTypeName;
 				t.Thumb[0]     = types[i].Thumbnail[0];
 				t.Thumb[1]     = types[i].Thumbnail[1];
+				t.Details      = false;
 				FCatTypes.push_back(t);
 			}
 		}
@@ -5966,6 +6013,18 @@ void TfmMain::ReadCatalogCache()
 	catch (Exception &)
 	{
 		// повреждённый ответ в кэше — «Оновити з Numista» перезапишет
+	}
+	// Характеристики и надписи типов (задача 60) — из базы на узел, не по строке.
+	if (FCatTypes.empty())
+		return;
+	const std::set<int> details = FRepository->NumistaTypeIds();
+	const std::map<int, String> letterings = FRepository->NumistaLetterings();
+	for (size_t i = 0; i < FCatTypes.size(); ++i)
+	{
+		TCatType &t = FCatTypes[i];
+		t.Details = details.count(t.Id) > 0;
+		const std::map<int, String>::const_iterator l = letterings.find(t.Id);
+		t.Lettering = l != letterings.end() ? AnsiUpperCase(l->second) : String();
 	}
 }
 //---------------------------------------------------------------------------
@@ -6010,9 +6069,12 @@ void TfmMain::RebuildCatalogRows()
 		row.Century = CenturyOf(t.MinYear);
 		if (FCatMissing->Checked && row.Status != 0)
 			continue;
+		if (FCatOnlyChecked && !FCatChecked.count(t.Id))
+			continue;
 		if (CatalogCategory() != 0 && t.Category != CatalogCategory())
 			continue;
-		if (!MatchesSearch(AnsiUpperCase(t.Title), search) && !(search.size() == 1 && IntToStr(t.Id) == search[0]))
+		if (!MatchesSearch(AnsiUpperCase(t.Title) + L"\x1F" + t.Lettering, search)
+			&& !(search.size() == 1 && IntToStr(t.Id) == search[0]))
 			continue;
 		rows.push_back(row);
 	}
@@ -6061,6 +6123,7 @@ void TfmMain::LayoutCatalogGrid()
 {
 	const bool thumbs = FCatThumbs->Checked;
 	FCatCols.clear();
+	FCatCols.push_back(7);	// флажок (задача 60)
 	FCatCols.push_back(0);
 	if (thumbs)
 	{
@@ -6078,6 +6141,7 @@ void TfmMain::LayoutCatalogGrid()
 		int width = 0;
 		switch (FCatCols[i])
 		{
+			case 7: width = ScaleValue(28); break;
 			case 0: width = ScaleValue(44); break;
 			case 1: case 2: width = FCatGrid->DefaultRowHeight + ScaleValue(8); break;
 			case 3: width = ScaleValue(70); break;
@@ -6138,7 +6202,24 @@ void TfmMain::UpdateCatalogTop()
 	FCatLoad->Visible = button;
 	FCatLoad->Left    = ScaleValue(8);
 	FCatLoad->Width   = std::max(ScaleValue(150), Canvas->TextWidth(FCatLoad->Caption) + ScaleValue(24));
-	const int left = button ? FCatLoad->Left + FCatLoad->Width + ScaleValue(12) : ScaleValue(8);
+	// Характеристики (задача 60): кнопка — когда список загружен; доступна, пока есть типы без характеристик.
+	// Загружаются только отмеченные типы без характеристик — случайно всю квоту не израсходовать.
+	int details = 0, checkedMissing = 0;
+	for (size_t i = 0; i < FCatTypes.size(); ++i)
+		if (FCatTypes[i].Details)
+			++details;
+		else if (FCatChecked.count(FCatTypes[i].Id))
+			++checkedMissing;
+	FCatDetails->Caption = Tr(L"Catalog.Details");
+	FCatDetails->Hint    = Tr(L"Catalog.DetailsHint");
+	FCatDetails->Visible = button && !FCatTypes.empty();
+	FCatDetails->Enabled = checkedMissing > 0;
+	FCatDetails->Left    = FCatLoad->Left + FCatLoad->Width + ScaleValue(6);
+	FCatDetails->Width   = Canvas->TextWidth(FCatDetails->Caption) + ScaleValue(24);
+	if (FCatDetails->Visible && details < (int)FCatTypes.size())
+		info += L" " + Format(Tr(L"Catalog.DetailsCount"), ARRAYOFCONST((details, (int)FCatTypes.size())));
+	const int left = FCatDetails->Visible ? FCatDetails->Left + FCatDetails->Width + ScaleValue(12)
+		: (button ? FCatLoad->Left + FCatLoad->Width + ScaleValue(12) : ScaleValue(8));
 	FCatThumbs->Caption = Tr(L"Catalog.Thumbs");
 	const int right = std::min(std::min(FCatMissing->Left, FCatCentury->Left), std::min(FCatThumbs->Left, FCatCategory->Left))
 		- ScaleValue(8);
@@ -6174,6 +6255,8 @@ void TfmMain::UpdateCatalogStatus()
 	for (int i = 0; i < StatusBar->Panels->Count; ++i)
 		StatusBar->Panels->Items[i]->Text = i < 5 && !FCatTypes.empty()
 			? Format(Tr(keys[i]), ARRAYOFCONST((values[i]))) : String();
+	if (StatusBar->Panels->Count > 5 && !FCatChecked.empty())
+		StatusBar->Panels->Items[5]->Text = Format(Tr(L"Catalog.Status.Checked"), ARRAYOFCONST(((int)FCatChecked.size())));
 }
 //---------------------------------------------------------------------------
 // Загрузка: первая страница (100 типов, 1 запрос) даёт число типов; остальные страницы, которых нет в кэше
@@ -6254,6 +6337,83 @@ void __fastcall TfmMain::CatLoadClick(TObject *Sender)
 	ShowCatalog(true);
 }
 //---------------------------------------------------------------------------
+// Характеристики отмеченных типов узла без них (задача 60): getType по одному (из кэша — без запроса) →
+// numista_types; вопрос с числом запросов; не хватает квоты — сколько позволяет. Остановленное и
+// не загруженное догружается следующим нажатием: уже загруженные пропускаются. Только отмеченные —
+// чтобы одним нажатием не израсходовать квоту на всю страну.
+void __fastcall TfmMain::CatLoadDetailsClick(TObject *Sender)
+{
+	if (FCatTypes.empty() || !EnsureCatalogRefs())
+		return;
+	const String caption = Tr(L"Catalog.DetailsTitle");
+	std::vector<int> missing;	// индексы в FCatTypes
+	int requests = 0;
+	for (size_t i = 0; i < FCatTypes.size(); ++i)
+		if (!FCatTypes[i].Details && FCatChecked.count(FCatTypes[i].Id))
+		{
+			missing.push_back((int)i);
+			if (!TNumistaClient::IsCached(TNumistaMatcher::TypePath(FCatTypes[i].Id)))
+				++requests;
+		}
+	if (missing.empty())
+	{
+		Application->MessageBox(Tr(FCatChecked.empty() ? L"Catalog.DetailsNone" : L"Catalog.DetailsAll").c_str(),
+			caption.c_str(), MB_OK | MB_ICONINFORMATION);
+		return;
+	}
+	const int used = TNumistaClient::RequestsThisMonth(), quota = AppConfig().NumistaMonthlyQuota;
+	const int left = quota - used;
+	size_t count = missing.size();
+	if (requests > left)
+	{
+		if (left < 1)
+		{
+			Application->MessageBox(Format(Tr(L"Catalog.Quota"), ARRAYOFCONST((requests, std::max(left, 0)))).c_str(),
+				caption.c_str(), MB_OK | MB_ICONWARNING);
+			return;
+		}
+		// Сколько типов подряд помещается в остаток квоты (типы из кэша — без запроса).
+		int r = 0;
+		for (count = 0; count < missing.size(); ++count)
+			if (!TNumistaClient::IsCached(TNumistaMatcher::TypePath(FCatTypes[missing[count]].Id)) && r++ == left)
+				break;
+		std::vector<String> buttons;
+		buttons.push_back(Format(Tr(L"Catalog.DetailsLoadPart"), ARRAYOFCONST(((int)count))));
+		if (AskChoice(caption, Format(Tr(L"Catalog.DetailsQuota"), ARRAYOFCONST(((int)missing.size(), requests, left))),
+			buttons, 0) < 0)
+			return;
+	}
+	else if (requests > 0)
+	{
+		std::vector<String> buttons;
+		buttons.push_back(Format(Tr(L"Catalog.DetailsLoad"), ARRAYOFCONST(((int)missing.size()))));
+		if (AskChoice(caption, Format(Tr(L"Catalog.DetailsConfirm"), ARRAYOFCONST(((int)missing.size(), requests)))
+			+ L"\r\n\r\n" + Format(Tr(L"Numista.Prices.ConfirmUsed"), ARRAYOFCONST((used, quota))), buttons, 0) < 0)
+			return;
+	}
+	String error;
+	{
+		std::unique_ptr<TProgress> progress(new TProgress(this, caption, (int)count, FCatClient.get()));
+		try
+		{
+			for (size_t i = 0; i < count; ++i)
+			{
+				const TCatType &t = FCatTypes[missing[i]];
+				if (!progress->Step((int)i, t.Title))
+					break;
+				FRepository->SaveNumistaType(FCatMatcher->LoadType(t.Id));
+			}
+		}
+		catch (Exception &e)
+		{
+			error = e.Message;
+		}
+	}
+	ShowCatalog(true);	// надписи и счётчик характеристик — заново из базы
+	if (!error.IsEmpty())
+		Application->MessageBox(error.c_str(), caption.c_str(), MB_OK | MB_ICONERROR);
+}
+//---------------------------------------------------------------------------
 void __fastcall TfmMain::CatFilterClick(TObject *Sender)
 {
 	RebuildCatalogRows();
@@ -6278,6 +6438,14 @@ void __fastcall TfmMain::CatGridDrawCell(TObject *Sender, int ACol, int ARow, co
 	canvas->FillRect(Rect);
 
 	const int column = ACol >= 0 && ACol < (int)FCatCols.size() ? FCatCols[ACol] : -1;
+	if (column == 7)
+	{
+		if (ARow == 0)
+			DrawCheckBox(Rect, CatalogCheckedState(), canvas);
+		else if (data)
+			DrawCheckBox(Rect, FCatChecked.count(FCatTypes[FCatRows[ARow - 1].Type].Id) ? 2 : 0, canvas);
+		return;
+	}
 	String text;
 	UINT flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
 	if (ARow == 0)
@@ -6355,6 +6523,8 @@ void __fastcall TfmMain::CatGridDblClick(TObject *Sender)
 	int col = -1, row = -1;
 	FCatGrid->MouseToCell(pt.X, pt.Y, col, row);
 	const int column = col >= 0 && col < (int)FCatCols.size() ? FCatCols[col] : -1;
+	if (column == 7)
+		return;	// двойной клик по флажку — две отметки, не переход на Numista
 	if (row > 0 && (column == 1 || column == 2))
 		OpenCatalogPhoto(column - 1);
 	else
@@ -6546,6 +6716,83 @@ void __fastcall TfmMain::CatGridMouseDown(TObject *Sender, TMouseButton Button, 
 	FCatGrid->MouseToCell(X, Y, col, row);
 	if (Button == mbRight && row > 0 && row < FCatGrid->RowCount)
 		FCatGrid->Row = row;
+	if (Button == mbLeft && row > 0 && col >= 0 && col < (int)FCatCols.size() && FCatCols[col] == 7)
+		ToggleCatalogChecked(row - 1);
+}
+//---------------------------------------------------------------------------
+// Пробел — отметить / снять отметку текущей строки (как флажок).
+void __fastcall TfmMain::CatGridKeyDown(TObject *Sender, WORD &Key, TShiftState Shift)
+{
+	if (Key == VK_SPACE)
+	{
+		ToggleCatalogChecked(FCatGrid->Row - 1);
+		Key = 0;
+	}
+}
+//---------------------------------------------------------------------------
+void TfmMain::ToggleCatalogChecked(int AIndex)
+{
+	if (AIndex < 0 || AIndex >= (int)FCatRows.size() || FCatRows[AIndex].Type < 0)
+		return;
+	const int id = FCatTypes[FCatRows[AIndex].Type].Id;
+	if (!FCatChecked.erase(id))
+		FCatChecked.insert(id);
+	if (FCatOnlyChecked)
+	{
+		FCatOnlyChecked = !FCatChecked.empty();
+		RebuildCatalogRows();	// снятая отметка — строка уходит из списка «только отмеченные»
+	}
+	FCatGrid->Invalidate();	// и флажок в заголовке
+	UpdateCatalogTop();
+	UpdateCatalogStatus();
+}
+//---------------------------------------------------------------------------
+// Заголовок флажков: отметить все показанные строки (поиск, категория, «Лише відсутні») или снять.
+void TfmMain::SetAllCatalogChecked(bool AChecked)
+{
+	for (size_t i = 0; i < FCatRows.size(); ++i)
+		if (FCatRows[i].Type >= 0)
+		{
+			if (AChecked)
+				FCatChecked.insert(FCatTypes[FCatRows[i].Type].Id);
+			else
+				FCatChecked.erase(FCatTypes[FCatRows[i].Type].Id);
+		}
+	if (FCatOnlyChecked)
+	{
+		FCatOnlyChecked = !FCatChecked.empty();
+		RebuildCatalogRows();
+	}
+	FCatGrid->Invalidate();
+	UpdateCatalogTop();
+	UpdateCatalogStatus();
+}
+//---------------------------------------------------------------------------
+int TfmMain::CatalogCheckedState() const
+{
+	size_t rows = 0, checked = 0;
+	for (size_t i = 0; i < FCatRows.size(); ++i)
+		if (FCatRows[i].Type >= 0)
+		{
+			++rows;
+			checked += FCatChecked.count(FCatTypes[FCatRows[i].Type].Id);
+		}
+	return checked == 0 ? 0 : (checked == rows ? 2 : 1);
+}
+//---------------------------------------------------------------------------
+void __fastcall TfmMain::CatMenuCheckClick(TObject *Sender)
+{
+	switch (static_cast<TComponent *>(Sender)->Tag)
+	{
+		case 1: SetAllCatalogChecked(true);  return;
+		case 2: SetAllCatalogChecked(false); return;
+		case 3: FCatChecked.clear(); FCatOnlyChecked = false; break;
+		case 4: FCatOnlyChecked = !FCatOnlyChecked; break;
+	}
+	RebuildCatalogRows();
+	UpdateCatalogTop();
+	UpdateCatalogStatus();
+	UpdateDetails();
 }
 //---------------------------------------------------------------------------
 void __fastcall TfmMain::CatMenuPopup(TObject *Sender)
@@ -6559,6 +6806,17 @@ void __fastcall TfmMain::CatMenuPopup(TObject *Sender)
 	FCatMenu->Items->Items[0]->Enabled = id != 0;
 	FCatMenu->Items->Items[1]->Caption = Tr(L"Catalog.Menu.Open");
 	FCatMenu->Items->Items[1]->Enabled = id != 0;
+	FCatMiCheckAll->Caption    = Tr(L"Catalog.Menu.CheckAll");
+	FCatMiCheckAll->Enabled    = CatalogCheckedState() != 2;
+	FCatMiUncheckList->Caption = Tr(L"Catalog.Menu.UncheckList");
+	FCatMiUncheckList->Enabled = CatalogCheckedState() != 0;
+	FCatMiUncheckAll->Caption  = Format(Tr(L"Main.Check.Everywhere"), ARRAYOFCONST(((int)FCatChecked.size())));
+	FCatMiUncheckAll->Enabled  = !FCatChecked.empty();
+	FCatMiShowChecked->Caption = Format(Tr(L"Main.Check.Show"), ARRAYOFCONST(((int)FCatChecked.size())));
+	FCatMiShowChecked->Enabled = !FCatChecked.empty() || FCatOnlyChecked;
+	FCatMiShowChecked->Checked = FCatOnlyChecked;
+	FCatMiLoadAll->Caption     = Tr(L"Catalog.Menu.LoadAll");
+	FCatMiLoadAll->Enabled     = FCatDetails->Enabled;
 }
 //---------------------------------------------------------------------------
 // Характеристики типа по N#: getType (из кэша — без запроса; уже в базе — заново, мимо кэша) →
@@ -6607,6 +6865,11 @@ void __fastcall TfmMain::CatMenuOpenClick(TObject *Sender)
 void __fastcall TfmMain::CatGridFixedCellClick(TObject *Sender, int ACol, int ARow)
 {
 	const int column = ACol >= 0 && ACol < (int)FCatCols.size() ? FCatCols[ACol] : -1;
+	if (ARow == 0 && column == 7)
+	{
+		SetAllCatalogChecked(CatalogCheckedState() != 2);
+		return;
+	}
 	if (ARow != 0 || FCatCentury->Checked || column < 0 || column == 1 || column == 2)
 		return;
 	FCatAsc  = column == FCatSort ? !FCatAsc : true;
@@ -6715,6 +6978,9 @@ void TfmMain::ShowTypeDetails(int ATypeId)
 		demonetized = t.DemonetizationDate.IsEmpty() ? Tr(L"Main.Details.DemonetizedYes")
 			: Format(Tr(L"Main.Details.DemonetizedSince"), ARRAYOFCONST((t.DemonetizationDate)));
 
+	FDetailRows[drObverseLettering].Value->Caption = t.Lettering[0];
+	FDetailRows[drReverseLettering].Value->Caption = t.Lettering[1];
+	FDetailRows[drEdgeLettering].Value->Caption    = t.Lettering[2];
 	FDetailRows[drWeight].Value->Caption       = t.Weight != 0.0 ? NumberText(t.Weight) + L" " + Tr(L"Main.Details.Grams") : String();
 	FDetailRows[drSize].Value->Caption         = size.IsEmpty() ? String() : size + L" " + Tr(L"Main.Details.Mm");
 	FDetailRows[drShape].Value->Caption        = t.Shape;

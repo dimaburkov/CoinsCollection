@@ -655,6 +655,10 @@ TNumistaTypeInfo TNumistaMatcher::LoadType(int ATypeId, bool ARefresh)
 	}
 	t.PicturesKnown       = true;
 	t.CreditsKnown        = true;
+	t.Lettering[0]        = JsonString(j, L"obverse.lettering").Trim();
+	t.Lettering[1]        = JsonString(j, L"reverse.lettering").Trim();
+	t.Lettering[2]        = JsonString(j, L"edge.lettering").Trim();
+	t.LetteringKnown      = true;
 	t.IssuerCode          = JsonString(j, L"issuer.code");
 	t.IssuerName          = JsonString(j, L"issuer.name");
 	t.ValueText           = JsonString(j, L"value.text");
